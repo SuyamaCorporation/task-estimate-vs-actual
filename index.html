@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>タスク所要時間 予想 vs 実績ログ</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+<div class="max-w-5xl mx-auto p-4 md:p-8">
+  <header class="mb-6">
+    <h1 class="text-2xl md:text-3xl font-bold">タスク所要時間 予想 vs 実績ログ</h1>
+    <p class="text-sm text-slate-600 mt-2">Hofstadter の法則対策。予想時間と実績時間を記録して、誤差率の傾向を可視化します。</p>
+  </header>
+
+  <section class="bg-white rounded-lg shadow p-4 md:p-6 mb-6">
+    <h2 class="text-lg font-semibold mb-4">新規入力</h2>
+    <form id="entry-form" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="md:col-span-2">
+        <label for="task-name" class="block text-sm font-medium mb-1">タスク名</label>
+        <input id="task-name" type="text" required maxlength="80"
+          class="w-full border border-slate-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </div>
+      <div>
+        <label for="category" class="block text-sm font-medium mb-1">カテゴリ</label>
+        <select id="category" required
+          class="w-full border border-slate-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="コーディング">コーディング</option>
+          <option value="会議">会議</option>
+          <option value="レビュー">レビュー</option>
+          <option value="ドキュメント">ドキュメント</option>
+          <option value="設計">設計</option>
+          <option value="学習">学習</option>
+        </select>
+      </div>
+      <div>
+        <label for="entry-date" class="block text-sm font-medium mb-1">日付</label>
+        <input id="entry-date" type="date" required
+          class="w-full border border-slate-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </div>
+      <div>
+        <label for="estimate" class="block text-sm font-medium mb-1">予想時間 (分)</label>
+        <input id="estimate" type="number" min="1" max="10000" required
+          class="w-full border border-slate-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </div>
+      <div>
+        <label for="actual" class="block text-sm font-medium mb-1">実績時間 (分)</label>
+        <input id="actual" type="number" min="1" max="10000" required
+          class="w-full border border-slate-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </div>
+      <div class="md:col-span-2 flex gap-2 flex-wrap">
+        <button type="submit"
+          class="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-5 py-2 rounded focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2">
+          記録する
+        </button>
+        <button type="button" id="export-csv"
+          class="bg-slate-200 hover:bg-slate-300 text-slate-900 font-medium px-5 py-2 rounded focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2">
+          CSV エクスポート
+        </button>
+        <button type="button" id="clear-all"
+          class="bg-rose-100 hover:bg-rose-200 text-rose-900 font-medium px-5 py-2 rounded focus:outline-none focus:ring-2 focus:ring-rose-500 focus:ring-offset-2">
+          全削除
+        </button>
+      </div>
+    </form>
+  </section>
+
+  <section class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+    <div class="bg-white rounded-lg shadow p-4">
+      <h3 class="text-sm text-slate-600">記録件数</h3>
+      <p id="stat-count" class="text-2xl font-bold mt-1">0</p>
+    </div>
+    <div class="bg-white rounded-lg shadow p-4">
+      <h3 class="text-sm text-slate-600">全体平均誤差率</h3>
+      <p id="stat-avg" class="text-2xl font-bold mt-1">—</p>
+    </div>
+    <div class="bg-white rounded-lg shadow p-4">
+      <h3 class="text-sm text-slate-600">直近誤差率</h3>
+      <p id="stat-last" class="text-2xl font-bold mt-1">—</p>
+    </div>
+  </section>
+
+  <section class="bg-white rounded-lg shadow p-4 md:p-6 mb-6">
+    <h2 class="text-lg font-semibold mb-3">誤差率推移 (直近10件)</h2>
+    <canvas id="chart" width="800" height="240" class="w-full border border-slate-200 rounded"></canvas>
+    <p class="text-xs text-slate-500 mt-2">横軸: 古い→新しい / 縦軸: 誤差率(%) / 0% ライン=予想通り</p>
+  </section>
+
+  <section class="bg-white rounded-lg shadow p-4 md:p-6 mb-6">
+    <h2 class="text-lg font-semibold mb-3">カテゴリ別 平均誤差率</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-100 text-left">
+          <tr>
+            <th class="px-3 py-2">カテゴリ</th>
+            <th class="px-3 py-2">件数</th>
+            <th class="px-3 py-2">平均誤差率</th>
+            <th class="px-3 py-2">傾向</th>
+          </tr>
+        </thead>
+        <tbody id="category-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="bg-white rounded-lg shadow p-4 md:p-6">
+    <h2 class="text-lg font-semibold mb-3">履歴 (最新30件)</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-100 text-left">
+          <tr>
+            <th class="px-2 py-2">日付</th>
+            <th class="px-2 py-2">タスク</th>
+            <th class="px-2 py-2">カテゴリ</th>
+            <th class="px-2 py-2 text-right">予想</th>
+            <th class="px-2 py-2 text-right">実績</th>
+            <th class="px-2 py-2 text-right">誤差率</th>
+            <th class="px-2 py-2"></th>
+          </tr>
+        </thead>
+        <tbody id="history-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+(function(){
+  const KEY = 'task-estimate-vs-actual:entries';
+  const MAX = 30;
+
+  const $ = (id) => document.getElementById(id);
+  const form = $('entry-form');
+  const tbodyHist = $('history-tbody');
+  const tbodyCat = $('category-tbody');
+
+  function load() {
+    try {
+      return JSON.parse(localStorage.getItem(KEY) || '[]');
+    } catch (e) { return []; }
+  }
+  function save(arr) {
+    localStorage.setItem(KEY, JSON.stringify(arr));
+  }
+
+  function errPct(est, act) {
+    return ((act - est) / est) * 100;
+  }
+
+  function trendLabel(avg) {
+    if (avg > 30) return '大幅超過';
+    if (avg > 10) return '超過傾向';
+    if (avg > -10) return 'ほぼ正確';
+    if (avg > -30) return '余裕傾向';
+    return '大幅余裕';
+  }
+
+  function render() {
+    const entries = load().slice(0, MAX);
+    $('stat-count').textContent = entries.length;
+    if (entries.length === 0) {
+      $('stat-avg').textContent = '—';
+      $('stat-last').textContent = '—';
+      tbodyHist.innerHTML = '<tr><td colspan="7" class="px-2 py-4 text-center text-slate-500">記録はまだありません</td></tr>';
+      tbodyCat.innerHTML = '<tr><td colspan="4" class="px-3 py-4 text-center text-slate-500">—</td></tr>';
+      drawChart([]);
+      return;
+    }
+    const errs = entries.map(e => errPct(e.estimate, e.actual));
+    const avg = errs.reduce((a,b)=>a+b,0) / errs.length;
+    $('stat-avg').textContent = avg.toFixed(1) + '%';
+    $('stat-last').textContent = errs[0].toFixed(1) + '%';
+
+    tbodyHist.innerHTML = entries.map((e,i) => {
+      const err = errPct(e.estimate, e.actual);
+      const cls = err > 10 ? 'text-rose-600' : err < -10 ? 'text-emerald-600' : 'text-slate-700';
+      return `<tr class="border-b border-slate-100">
+        <td class="px-2 py-2">${escapeHtml(e.date)}</td>
+        <td class="px-2 py-2">${escapeHtml(e.name)}</td>
+        <td class="px-2 py-2">${escapeHtml(e.category)}</td>
+        <td class="px-2 py-2 text-right">${e.estimate}</td>
+        <td class="px-2 py-2 text-right">${e.actual}</td>
+        <td class="px-2 py-2 text-right font-semibold ${cls}">${err.toFixed(1)}%</td>
+        <td class="px-2 py-2"><button type="button" data-idx="${i}" class="del text-rose-600 hover:underline text-xs">削除</button></td>
+      </tr>`;
+    }).join('');
+
+    const cats = {};
+    entries.forEach(e => {
+      if (!cats[e.category]) cats[e.category] = [];
+      cats[e.category].push(errPct(e.estimate, e.actual));
+    });
+    const catRows = Object.keys(cats).sort().map(c => {
+      const arr = cats[c];
+      const a = arr.reduce((x,y)=>x+y,0) / arr.length;
+      return `<tr class="border-b border-slate-100">
+        <td class="px-3 py-2">${escapeHtml(c)}</td>
+        <td class="px-3 py-2">${arr.length}</td>
+        <td class="px-3 py-2">${a.toFixed(1)}%</td>
+        <td class="px-3 py-2">${trendLabel(a)}</td>
+      </tr>`;
+    }).join('');
+    tbodyCat.innerHTML = catRows || '<tr><td colspan="4" class="px-3 py-4 text-center text-slate-500">—</td></tr>';
+
+    const recent10 = entries.slice(0, 10).reverse().map(e => errPct(e.estimate, e.actual));
+    drawChart(recent10);
+  }
+
+  function drawChart(data) {
+    const cv = $('chart');
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    ctx.clearRect(0,0,W,H);
+
+    const padL = 50, padR = 20, padT = 20, padB = 30;
+    const innerW = W - padL - padR;
+    const innerH = H - padT - padB;
+
+    let lo = -50, hi = 50;
+    if (data.length > 0) {
+      const mn = Math.min(...data, -20);
+      const mx = Math.max(...data, 20);
+      const range = Math.max(Math.abs(mn), Math.abs(mx));
+      lo = -range * 1.2;
+      hi = range * 1.2;
+    }
+
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.fillStyle = '#64748b';
+    ctx.font = '11px sans-serif';
+    for (let p = 0; p <= 4; p++) {
+      const y = padT + innerH * (p / 4);
+      ctx.beginPath();
+      ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+      const val = hi - (hi - lo) * (p / 4);
+      ctx.fillText(val.toFixed(0) + '%', 5, y + 4);
+    }
+    const zeroY = padT + innerH * ((hi - 0) / (hi - lo));
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(padL, zeroY); ctx.lineTo(W - padR, zeroY); ctx.stroke();
+
+    if (data.length === 0) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('データがありません', W/2 - 50, H/2);
+      return;
+    }
+
+    const stepX = data.length > 1 ? innerW / (data.length - 1) : 0;
+    ctx.strokeStyle = '#4f46e5';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    data.forEach((v,i) => {
+      const x = padL + stepX * i;
+      const y = padT + innerH * ((hi - v) / (hi - lo));
+      if (i === 0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+
+    ctx.fillStyle = '#4f46e5';
+    data.forEach((v,i) => {
+      const x = padL + stepX * i;
+      const y = padT + innerH * ((hi - v) / (hi - lo));
+      ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI*2); ctx.fill();
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[c]));
+  }
+
+  function todayStr() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth()+1).padStart(2,'0');
+    const day = String(d.getDate()).padStart(2,'0');
+    return `${y}-${m}-${day}`;
+  }
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const entry = {
+      name: $('task-name').value.trim(),
+      category: $('category').value,
+      date: $('entry-date').value,
+      estimate: Number($('estimate').value),
+      actual: Number($('actual').value),
+      ts: Date.now(),
+    };
+    if (!entry.name || entry.estimate <= 0 || entry.actual <= 0) return;
+    const arr = load();
+    arr.unshift(entry);
+    save(arr.slice(0, MAX));
+    form.reset();
+    $('entry-date').value = todayStr();
+    render();
+  });
+
+  tbodyHist.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t.classList.contains('del')) {
+      const i = Number(t.dataset.idx);
+      const arr = load();
+      arr.splice(i, 1);
+      save(arr);
+      render();
+    }
+  });
+
+  $('export-csv').addEventListener('click', () => {
+    const entries = load();
+    if (entries.length === 0) return;
+    const header = ['date','name','category','estimate_min','actual_min','error_pct'];
+    const rows = entries.map(e => [
+      e.date, e.name, e.category, e.estimate, e.actual,
+      errPct(e.estimate, e.actual).toFixed(2)
+    ]);
+    const csv = [header, ...rows].map(r =>
+      r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g,'""')}"` : v).join(',')
+    ).join('\n');
+    const blob = new Blob(['﻿' + csv], {type:'text/csv;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'task-estimate-log.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 1000);
+  });
+
+  $('clear-all').addEventListener('click', () => {
+    if (confirm('全履歴を削除しますか?')) {
+      localStorage.removeItem(KEY);
+      render();
+    }
+  });
+
+  $('entry-date').value = todayStr();
+  render();
+})();
+</script>
+</body>
+</html>
